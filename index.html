@@ -56,7 +56,8 @@ body{margin:0;min-height:100svh;background:radial-gradient(ellipse at 50% 25%,#3
 <p>貼上 YouTube Music 或 YouTube 歌曲網址。此版本不會登入 Google，也不會同步私人 YouTube Music 播放清單。</p>
 <input id="songUrl" placeholder="https://music.youtube.com/watch?v=…">
 <input id="songName" placeholder="歌曲名稱（可不填）">
-<input id="songArtist" placeholder="演出者（可不填）">
+<input id="songArtist" placeholder="演出者（自動取得，可修改）">
+<p id="metadataStatus" aria-live="polite">貼上連結後，按新增即可自動取得歌曲名稱與頻道名稱。</p>
 <button id="saveSong">Add to iPod</button><button id="cancel">Cancel</button>
 </div></div>
 <div class="player" id="player"></div>
@@ -115,11 +116,25 @@ function getVideoId(raw){
   return /^[A-Za-z0-9_-]{11}$/.test(value)?value:'';
  }
 }
-$('#saveSong').onclick=()=>{
- const url=$('#songUrl').value.trim(),id=getVideoId(url);
- if(!id){alert('請貼上有效的 YouTube 影片網址或 11 碼影片 ID。');return}
- songs.push({id:id,title:$('#songName').value.trim()||'YouTube track',artist:$('#songArtist').value.trim()||'Unknown artist'});
- persist();current=songs.length-1;closeModal();setPage('songs');
+$('#saveSong').onclick=async()=>{
+ const url=$('#songUrl').value.trim(),id=getVideoId(url),btn=$('#saveSong'),status=$('#metadataStatus');
+ if(!id){status.textContent='網址格式不正確，請貼上 YouTube / YouTube Music 歌曲網址。';return}
+ btn.disabled=true;btn.textContent='正在取得歌曲資訊…';status.textContent='正在向 YouTube 讀取歌曲名稱與頻道…';
+ try{
+  const canonical='https://www.youtube.com/watch?v='+encodeURIComponent(id);
+  const endpoint='https://www.youtube.com/oembed?format=json&url='+encodeURIComponent(canonical);
+  const response=await fetch(endpoint);
+  if(!response.ok)throw new Error('YouTube 找不到這部影片，或影片不允許嵌入（HTTP '+response.status+'）。');
+  const meta=await response.json();
+  const title=$('#songName').value.trim()||meta.title||'YouTube track';
+  const artist=$('#songArtist').value.trim()||meta.author_name||'Unknown artist';
+  songs.push({id:id,title:title,artist:artist});
+  persist();current=songs.length-1;btn.disabled=false;btn.textContent='Add to iPod';status.textContent='已取得：'+title+' — '+artist;
+  $('#songUrl').value='';$('#songName').value='';$('#songArtist').value='';
+  closeModal();setPage('songs');
+ }catch(err){
+  status.textContent='無法自動取得資訊：'+err.message+'。可能是私人、已刪除或不允許嵌入的影片。';
+ }finally{btn.disabled=false;btn.textContent='Add to iPod'}
 };
 $('#cancel').onclick=closeModal;$('#add').onclick=openModal;$('#search').onclick=openSearch;
 function openSearch(){const q=prompt('Search YouTube Music for:')||'';window.open('https://music.youtube.com/search?q='+encodeURIComponent(q),'_blank','noopener')}
