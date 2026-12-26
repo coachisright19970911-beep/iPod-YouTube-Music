@@ -3,7 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
-<meta name="theme-color" content="#111317">
+<meta name="theme-color" content="#090b0e">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="iPod Music">
 <title>iPod Classic · YouTube Music</title>
 <style>
 :root{--shell:#17191c;--screen:#c9d0bd;--ink:#20251d;--blue:#345d83}
@@ -32,6 +35,41 @@ body{margin:0;min-height:100svh;background:radial-gradient(ellipse at 50% 25%,#3
 .dialog button,.screen button{border:0;border-radius:8px;padding:10px 12px;background:#345d83;color:white;font-weight:700;margin:7px 5px 0 0}.dialog p{font-size:12px;color:#b9c1c8;line-height:1.5}
 .player{position:fixed;width:1px;height:1px;left:-10000px;top:-10000px}
 @media(max-height:740px){.ipod{padding:13px 15px 17px}.screen{height:220px}.wheel{width:205px;height:205px}.center{width:78px;height:78px}.wheel-wrap{margin-top:14px}}
+
+/* Full-bleed iPhone layout */
+html{min-height:100%;background:#080a0d}
+@media(max-width:600px){
+ html,body{width:100%;height:100%;min-height:100%;overflow:hidden}
+ body{display:block;padding:0;margin:0;background:#080a0d}
+ .app{width:100%;height:100vh;height:100dvh;min-height:100vh;min-height:100dvh;max-width:none}
+ .hint,.below{display:none}
+ .ipod{width:100%;height:100vh;height:100dvh;min-height:100vh;min-height:100dvh;border:0;border-radius:0;padding:calc(env(safe-area-inset-top,0px) + 12px) 17px calc(env(safe-area-inset-bottom,0px) + 12px);box-shadow:none;display:flex;flex-direction:column;overflow:hidden;background:radial-gradient(ellipse at 50% 5%,#303740,#111418 58%,#08090b)}
+ .brand{flex:0 0 auto;margin:0 0 13px;font-size:16px;letter-spacing:.28em}
+ .screen{height:clamp(250px,36dvh,390px);min-height:250px;flex:0 0 auto;border-width:6px;border-radius:4px}
+ .view{overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+ .wheel-wrap{flex:1 1 auto;min-height:0;margin:10px auto 0;align-items:center;width:100%}
+ .wheel{width:min(66vw,30dvh,286px);height:min(66vw,30dvh,286px);min-width:210px;min-height:210px;max-width:286px;max-height:286px;flex:0 0 auto}
+ .center{width:38%;height:38%;font-size:12px}
+ .wheel-label.top{top:8%}.wheel-label.bottom{bottom:8%}.wheel-label.left{left:7%}.wheel-label.right{right:7%}
+ .controls{flex:0 0 auto;margin:10px 0 0;gap:10px}
+ .small{padding:11px 14px;font-size:11px;min-height:40px}
+ .modal{padding:calc(env(safe-area-inset-top,0px) + 16px) 16px calc(env(safe-area-inset-bottom,0px) + 16px)}
+ .dialog{max-height:calc(100dvh - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px) - 32px);overflow:auto}
+}
+@media(max-width:600px) and (max-height:740px){
+ .ipod{padding-top:calc(env(safe-area-inset-top,0px) + 8px);padding-bottom:calc(env(safe-area-inset-bottom,0px) + 8px)}
+ .brand{margin-bottom:8px}
+ .screen{height:31dvh;min-height:220px}
+ .wheel{width:min(60vw,25dvh,240px);height:min(60vw,25dvh,240px);min-width:190px;min-height:190px}
+ .wheel-wrap{margin-top:5px}
+ .controls{margin-top:6px}
+}
+@media(display-mode:standalone){
+ body{overscroll-behavior:none}
+}
+.cover{overflow:hidden}
+.cover img{width:100%;height:100%;object-fit:cover;display:block}
+
 </style>
 </head>
 <body>
@@ -84,7 +122,7 @@ function render(){
   view.innerHTML='<ul class="menu">'+(vals.length?vals:['No music added yet']).map((n,i)=>'<li class="'+(i===selected?'active':'')+'">'+esc(n)+'</li>').join('')+'</ul>';
  }else if(page==='now'){
   const s=songs[current]||defaults[0];
-  view.innerHTML='<div class="now"><div class="cover">♫</div><div class="trackmeta"><b>'+esc(s.title)+'</b><span>'+esc(s.artist||'Unknown artist')+'</span><span>YouTube</span><span style="margin-top:7px">'+(playing?'NOW PLAYING':'PAUSED')+'</span></div><div class="progress"><div class="bar"><i></i></div></div></div>';
+  view.innerHTML='<div class="now"><div class="cover">'+(s.id?'<img src="https://i.ytimg.com/vi/'+encodeURIComponent(s.id)+'/hqdefault.jpg" alt="" onerror="this.style.display=\'none\'">':'♫')+'</div><div class="trackmeta"><b>'+esc(s.title)+'</b><span>'+esc(s.artist||'Unknown artist')+'</span><span>YouTube</span><span style="margin-top:7px">'+(playing?'NOW PLAYING':'PAUSED')+'</span></div><div class="progress"><div class="bar"><i></i></div></div></div>';
  }else if(page==='search'){
   view.innerHTML='<div style="padding:13px;font-size:13px;line-height:1.6">到 YouTube Music 搜尋歌曲，複製歌曲網址，再按 ADD SONG 加入。<br><br><button id="openYT">Open YouTube Music Search ↗</button></div>';
   $('#openYT').onclick=openSearch;
@@ -116,6 +154,24 @@ function getVideoId(raw){
   return /^[A-Za-z0-9_-]{11}$/.test(value)?value:'';
  }
 }
+
+async function previewMetadata(){
+ const id=getVideoId($('#songUrl').value.trim()),status=$('#metadataStatus');
+ if(!id){status.textContent='貼上歌曲網址後，會自動讀取歌曲資訊。';return}
+ status.textContent='正在辨識歌曲名稱與頻道…';
+ try{
+  const endpoint='https://www.youtube.com/oembed?format=json&url='+encodeURIComponent('https://www.youtube.com/watch?v='+id);
+  const response=await fetch(endpoint);
+  if(!response.ok)throw new Error('此影片無法取得公開資訊');
+  const meta=await response.json();
+  if(!$('#songName').value.trim())$('#songName').value=meta.title||'';
+  if(!$('#songArtist').value.trim())$('#songArtist').value=meta.author_name||'';
+  status.textContent='辨識完成：'+(meta.title||'未知歌曲')+' · '+(meta.author_name||'未知頻道');
+ }catch(err){status.textContent='無法自動辨識；你仍可手動填寫名稱，或改用可公開播放的影片。'}
+}
+$('#songUrl').addEventListener('change',previewMetadata);
+$('#songUrl').addEventListener('paste',()=>setTimeout(previewMetadata,80));
+
 $('#saveSong').onclick=async()=>{
  const url=$('#songUrl').value.trim(),id=getVideoId(url),btn=$('#saveSong'),status=$('#metadataStatus');
  if(!id){status.textContent='網址格式不正確，請貼上 YouTube / YouTube Music 歌曲網址。';return}
