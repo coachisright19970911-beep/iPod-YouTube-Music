@@ -67,7 +67,8 @@ const defaults=[{title:'Add your first song',artist:'Paste a YouTube Music link'
 function persist(){localStorage.setItem('ipodSongs',JSON.stringify(songs))}
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function setPage(p){page=p;selected=0;render()}
-function menu(labels,actions){return '<ul class="menu">'+labels.map((l,i)=>'<li class="'+(i===selected?'active':'')+'" data-action="'+actions[i]+'" onclick="activate(\\''+actions[i]+'\\')"><span>'+l+'</span><span>›</span></li>').join('')+'</ul>'}
+function menu(labels,actions){return '<ul class="menu">'+labels.map((l,i)=>'<li class="'+(i===selected?'active':'')+'" data-action="'+actions[i]+'"><span>'+l+'</span><span>›</span></li>').join('')+'</ul>'}
+$('#view').addEventListener('click',e=>{const li=e.target.closest('li[data-action]');if(li)activate(li.dataset.action)});
 function render(){
  const view=$('#view'),names={home:'iPod',music:'Music',songs:'Songs',artists:'Artists',albums:'Albums',playlists:'Playlists',now:'Now Playing',search:'Search',about:'About'};
  $('#heading').textContent=names[page]||'Music';
