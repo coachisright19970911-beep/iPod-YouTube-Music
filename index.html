@@ -101,7 +101,7 @@ html{min-height:100%;background:#080a0d}
 <div class="player" id="player"></div>
 <script>
 const $=s=>document.querySelector(s);
-let songs=JSON.parse(localStorage.getItem('ipodSongs')||'[]'),page='home',selected=0,current=0,playing=false,player=null,ytReady=false;
+let songs=JSON.parse(localStorage.getItem('ipodSongs')||'[]'),page='home',selected=0,current=0,playing=false,player=null,ytReady=false;\nlet ytPlaylists=[],ytAccessToken=null,ytClientId=localStorage.getItem('ytOAuthClientId')||'';
 const defaults=[{title:'Add your first song',artist:'Paste a YouTube Music link',id:''}];
 function persist(){localStorage.setItem('ipodSongs',JSON.stringify(songs))}
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
@@ -111,9 +111,9 @@ $('#view').addEventListener('click',e=>{const li=e.target.closest('li[data-actio
 function render(){
  const view=$('#view'),names={home:'iPod',music:'Music',songs:'Songs',artists:'Artists',albums:'Albums',playlists:'Playlists',now:'Now Playing',search:'Search',about:'About'};
  $('#heading').textContent=names[page]||'Music';
- if(page==='home')view.innerHTML=menu(['Music','Now Playing','YouTube Music Search','Add Song','About'],['music','now','search','add','about']);
- else if(page==='music')view.innerHTML=menu(['Playlists','Artists','Albums','Songs','Now Playing','Search YouTube Music'],['playlists','artists','albums','songs','now','search']);
- else if(page==='songs'||page==='playlists'){
+ if(page==='home')view.innerHTML=menu(['Music','Now Playing','YouTube Music Search','Sync YouTube Playlists','Add Song','About'],['music','now','search','sync','add','about']);
+ else if(page==='music')view.innerHTML=menu(['YouTube Playlists','Artists','Albums','Songs','Now Playing','Search YouTube Music'],['ytplaylists','artists','albums','songs','now','search']);
+ else if(page==='ytplaylists'){\n  view.innerHTML='<div style="padding:10px;font-size:12px;line-height:1.5"><b>YOUR YOUTUBE PLAYLISTS</b><p id="ytSyncStatus">'+(ytClientId?'先連結 Google 帳號，再載入你建立的播放清單。':'需要先設定 Google OAuth Client ID，才能安全讀取私人播放清單。')+'</p><input id="ytClientIdInput" value="'+esc(ytClientId)+'" placeholder="Google OAuth Client ID" style="width:100%;padding:8px;border:1px solid #7b8575;background:#edf0e5;color:#20251d;border-radius:4px"><button id="saveYTClient">Save Client ID</button><button id="connectYT">Connect / Sync</button><div id="ytPlaylistList" style="margin-top:8px"></div></div>';\n  $('#saveYTClient').onclick=()=>{const v=$('#ytClientIdInput').value.trim();if(!v){$('#ytSyncStatus').textContent='請貼上 Google OAuth Client ID。';return}ytClientId=v;localStorage.setItem('ytOAuthClientId',v);$('#ytSyncStatus').textContent='Client ID 已儲存。現在可以按 Connect / Sync。'};\n  $('#connectYT').onclick=connectAndLoadPlaylists;\n  renderYTPlaylistList();\n }else if(page==='songs'||page==='playlists'){
   const arr=songs.length?songs:defaults;
   view.innerHTML='<ul class="menu">'+arr.map((s,i)=>'<li class="'+(i===selected?'active':'')+'" data-index="'+i+'"><span>'+esc(s.title)+'</span><span>›</span></li>').join('')+'</ul>';
   view.querySelectorAll('li').forEach(li=>li.onclick=()=>{if(!songs.length){openModal();return}current=+li.dataset.index;playCurrent()});
@@ -128,7 +128,7 @@ function render(){
   $('#openYT').onclick=openSearch;
  }else view.innerHTML='<div style="padding:12px;font-size:12px;line-height:1.6">iPod-style web player. Music links are stored locally on this device. YouTube Music account/library sync is not supported.</div>';
 }
-function activate(a){if(a==='add'){openModal();return}if(a==='about'){setPage('about');return}if(['search','now','music','playlists','artists','albums','songs'].includes(a))setPage(a)}
+function activate(a){if(a==='add'){openModal();return}if(a==='about'){setPage('about');return}if(a==='sync'){setPage('ytplaylists');return}if(['search','now','music','playlists','ytplaylists','artists','albums','songs'].includes(a))setPage(a)}
 function move(d){
  if(page==='songs'||page==='playlists'){selected=(selected+d+(songs.length||1))%(songs.length||1);render();return}
  const items=$('#view').querySelectorAll('li');if(items.length){selected=(selected+d+items.length)%items.length;items.forEach((x,i)=>x.classList.toggle('active',i===selected))}
@@ -138,7 +138,70 @@ function choose(){
  else if(page==='songs'||page==='playlists'){if(songs.length){current=selected;playCurrent()}else openModal()}
  else if(page==='search')openSearch();else if(page==='now')togglePlay();
 }
-function openModal(){$('#modal').classList.add('open');$('#songUrl').focus()}
+
+async function waitForGIS(){
+ for(let i=0;i<60;i++){if(window.google&&google.accounts&&google.accounts.oauth2)return true;await new Promise(r=>setTimeout(r,100))}
+ return false;
+}
+async function connectAndLoadPlaylists(){
+ const status=$('#ytSyncStatus');
+ if(!ytClientId){status.textContent='請先輸入 Google OAuth Client ID，按 Save Client ID 儲存後再連結。';return}
+ if(!(await waitForGIS())){status.textContent='Google 授權元件尚未載入，請重新整理頁面後再試。';return}
+ status.textContent='正在開啟 Google 授權…';
+ const tokenClient=google.accounts.oauth2.initTokenClient({
+  client_id:ytClientId,
+  scope:'https://www.googleapis.com/auth/youtube.readonly',
+  callback:async(resp)=>{
+   if(resp.error){status.textContent='Google 授權失敗：'+resp.error;return}
+   ytAccessToken=resp.access_token;
+   status.textContent='已連結 Google，正在讀取你建立的播放清單…';
+   try{
+    ytPlaylists=[];
+    let pageToken='';
+    do{
+     const u=new URL('https://www.googleapis.com/youtube/v3/playlists');
+     u.searchParams.set('part','snippet,contentDetails');u.searchParams.set('mine','true');u.searchParams.set('maxResults','50');
+     if(pageToken)u.searchParams.set('pageToken',pageToken);
+     const r=await fetch(u,{headers:{Authorization:'Bearer '+ytAccessToken}});
+     const data=await r.json();if(!r.ok)throw new Error(data.error?.message||'YouTube API error');
+     ytPlaylists.push(...(data.items||[]));pageToken=data.nextPageToken||'';
+    }while(pageToken);
+    status.textContent='同步完成：找到 '+ytPlaylists.length+' 個你建立的播放清單。點選清單即可匯入歌曲。';
+    renderYTPlaylistList();
+   }catch(err){status.textContent='讀取失敗：'+err.message}
+  }
+ });
+ tokenClient.requestAccessToken({prompt:'consent'});
+}
+function renderYTPlaylistList(){
+ const host=$('#ytPlaylistList');if(!host)return;
+ if(!ytPlaylists.length){host.innerHTML='<p style="opacity:.7">尚未載入播放清單。</p>';return}
+ host.innerHTML='<ul class="menu">'+ytPlaylists.map((p,i)=>'<li data-yt-playlist="'+i+'"><span>'+esc(p.snippet?.title||'Untitled playlist')+'</span><span>'+((p.contentDetails?.itemCount)||'')+' ›</span></li>').join('')+'</ul>';
+ host.querySelectorAll('[data-yt-playlist]').forEach(li=>li.onclick=()=>importYTPlaylist(ytPlaylists[+li.dataset.ytPlaylist]));
+}
+async function importYTPlaylist(pl){
+ const status=$('#ytSyncStatus');if(!ytAccessToken){status.textContent='授權已失效，請重新按 Connect / Sync。';return}
+ status.textContent='正在匯入「'+(pl.snippet?.title||'播放清單')+'」…';
+ try{
+  let items=[],pageToken='';
+  do{
+   const u=new URL('https://www.googleapis.com/youtube/v3/playlistItems');
+   u.searchParams.set('part','snippet,contentDetails');u.searchParams.set('playlistId',pl.id);u.searchParams.set('maxResults','50');
+   if(pageToken)u.searchParams.set('pageToken',pageToken);
+   const r=await fetch(u,{headers:{Authorization:'Bearer '+ytAccessToken}});
+   const data=await r.json();if(!r.ok)throw new Error(data.error?.message||'Playlist items error');
+   items.push(...(data.items||[]));pageToken=data.nextPageToken||'';
+  }while(pageToken);
+  let added=0;
+  for(const item of items){
+   const id=item.contentDetails?.videoId||item.snippet?.resourceId?.videoId;
+   if(!id||songs.some(s=>s.id===id))continue;
+   songs.push({id,title:item.snippet?.title||'YouTube track',artist:item.snippet?.videoOwnerChannelTitle||item.snippet?.channelTitle||pl.snippet?.title||'YouTube Music',playlist:pl.snippet?.title||''});added++;
+  }
+  persist();status.textContent='匯入完成：「'+(pl.snippet?.title||'播放清單')+'」共 '+items.length+' 首，新增 '+added+' 首（重複歌曲已略過）。';
+ }catch(err){status.textContent='匯入失敗：'+err.message}
+}
+\nfunction openModal(){$('#modal').classList.add('open');$('#songUrl').focus()}
 function closeModal(){$('#modal').classList.remove('open')}
 function getVideoId(raw){
  const value=String(raw||'').trim();
@@ -204,7 +267,7 @@ function loadYT(){if(window.YT&&YT.Player){player=new YT.Player('player',{height
 function playCurrent(){const s=songs[current];if(!s)return;if(!ytReady){alert('YouTube player 載入中，請稍後再試。');return}player.loadVideoById(s.id);playing=true;setPage('now')}
 function togglePlay(){if(!songs.length){openModal();return}if(!ytReady){alert('YouTube player 載入中，請稍後再試。');return}if(playing)player.pauseVideo();else if(player.getVideoData().video_id)player.playVideo();else{playCurrent();return}playing=!playing;if(page==='now')render()}
 window.onYouTubeIframeAPIReady=loadYT;
-const tag=document.createElement('script');tag.src='https://www.youtube.com/iframe_api';document.head.appendChild(tag);
+const googleTag=document.createElement('script');googleTag.src='https://accounts.google.com/gsi/client';googleTag.async=true;googleTag.defer=true;document.head.appendChild(googleTag);\nconst tag=document.createElement('script');tag.src='https://www.youtube.com/iframe_api';document.head.appendChild(tag);
 setInterval(()=>{$('#clock').textContent=new Date().toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'})+' ▰'},1000);
 render();
 </script>
