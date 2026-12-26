@@ -102,8 +102,18 @@ function choose(){
 function openModal(){$('#modal').classList.add('open');$('#songUrl').focus()}
 function closeModal(){$('#modal').classList.remove('open')}
 function getVideoId(raw){
- try{const u=new URL(raw);if(u.hostname.includes('youtu.be'))return u.pathname.slice(1);return u.searchParams.get('v')||u.pathname.match(/\\/embed\\/([^/?]+)/)?.[1]||''}
- catch(e){return /^[\\w-]{11}$/.test(raw)?raw:''}
+ const value=String(raw||'').trim();
+ try{
+  const u=new URL(value);
+  if(u.hostname.includes('youtu.be'))return u.pathname.split('/').filter(Boolean)[0]||'';
+  const v=u.searchParams.get('v');
+  if(v)return v;
+  const parts=u.pathname.split('/').filter(Boolean);
+  const embedIndex=parts.indexOf('embed');
+  return embedIndex>=0?(parts[embedIndex+1]||''):'';
+ }catch(e){
+  return /^[A-Za-z0-9_-]{11}$/.test(value)?value:'';
+ }
 }
 $('#saveSong').onclick=()=>{
  const url=$('#songUrl').value.trim(),id=getVideoId(url);
